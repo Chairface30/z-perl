@@ -1475,6 +1475,9 @@ function XPerl_UnlockFrames()
 	if (XPerl_Target_ComboUnlock) then
 		XPerl_Target_ComboUnlock(true)
 	end
+	if (XPerl_Target_MarkUnlock) then
+		XPerl_Target_MarkUnlock(true)
+	end
 
 	--[[if (XPerl_Player) then
 		if (XPerl_Player.runes and not InCombatLockdown()) then
@@ -1517,6 +1520,9 @@ function XPerl_LockFrames()
 
 	if (XPerl_Target_ComboUnlock) then
 		XPerl_Target_ComboUnlock(false)
+	end
+	if (XPerl_Target_MarkUnlock) then
+		XPerl_Target_MarkUnlock(false)
 	end
 
 	--[[if (XPerl_Player) then
@@ -3689,19 +3695,19 @@ end
 
 -- XPerl_Update_RaidIcon
 function XPerl_Update_RaidIcon(self, unit)
-	local index = GetRaidTargetIndex(unit)
-	if index then
-		local mark
-		if unit == "player" or unit == "vehicle" or unit == "target" or unit == "focus" then
-			if self.texture then
-				mark = self.texture
-			else
-				mark = self
-			end
+	local mark
+	if unit == "player" or unit == "vehicle" or unit == "target" or unit == "focus" then
+		if self.texture then
+			mark = self.texture
 		else
 			mark = self
 		end
-		SetRaidTargetIconTexture(mark, index)
+	else
+		mark = self
+	end
+	-- Forever keeps the marker secret; XPerl_DrawRaidIcon (ZPerl_Compat.lua)
+	-- draws it anyway.
+	if XPerl_DrawRaidIcon(mark, unit) then
 		self:Show()
 	else
 		self:Hide()

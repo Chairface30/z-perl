@@ -203,9 +203,7 @@ local function UpdateUnit(self,forcedUpdate)
 				BigWigsTargetMonitor:TargetCheck(xunit)
 			end
 
-			local index = GetRaidTargetIndex(xunit)
-			if (index) then
-				SetRaidTargetIconTexture(self.raidIcon, index)
+			if XPerl_DrawRaidIcon(self.raidIcon, xunit) then
 				self.raidIcon:Show()
 			else
 				self.raidIcon:Hide()

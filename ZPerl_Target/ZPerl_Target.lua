@@ -397,8 +397,13 @@ local function BlizzardArtParts(blizz)
 				tinsert(parts, child)
 			end
 		end
+		-- the raid marker isn't faded: it is lifted out over the Z-Perl
+		-- frame (XPerl_Target_PinBlizzMark)
+		local mark = contextual.RaidTargetIcon
 		for _, region in ipairs({contextual:GetRegions()}) do
-			tinsert(parts, region)
+			if region ~= mark then
+				tinsert(parts, region)
+			end
 		end
 	end
 	return parts
@@ -450,6 +455,13 @@ function XPerl_PlaceOverBlizzard(self)
 	ClickThrough(self)
 	if self == XPerl_Target and XPerl_Target_PinForeverCombo then
 		XPerl_Target_PinForeverCombo() -- back on top of the layer's new strata
+	end
+	if XPerl_Target_PinBlizzMark then
+		XPerl_Target_PinBlizzMark(self) -- Blizzard's raid marker, over the layer
+	end
+	if self == XPerl_Target and XPerl_Target_PinQuestie then
+		XPerl_Target_HookQuestie()
+		XPerl_Target_PinQuestie() -- Questie's quest icon, over the layer
 	end
 	if self == XPerl_Target and not TargetLayout(self) then
 		return -- the target measures its own fit
@@ -2173,6 +2185,11 @@ local function RaidTargetUpdate(self)
 	local raidIcon = self.nameFrame.raidIcon
 
 	XPerl_Update_RaidIcon(raidIcon, self.partyid)
+	if self.blizzMarkHolder then
+		-- Blizzard's marker shows it (XPerl_Target_PinBlizzMark); this one
+		-- can't draw the client's secret marker
+		raidIcon:Hide()
+	end
 
 	raidIcon:ClearAllPoints()
 	if (self.conf.raidIconAlternate) then
@@ -2490,6 +2507,12 @@ end
 function XPerl_Target_Events:PLAYER_TARGET_CHANGED()
 	if self ~= XPerl_Target then
 		return
+	end
+	-- Questie draws its quest icon on the same event: put it on its spot once
+	-- it has
+	if XPerl_Target_PinQuestie then
+		XPerl_Target_HookQuestie()
+		C_Timer.After(0, XPerl_Target_PinQuestie)
 	end
 	if (self.conf.sound and UnitExists("target")) then
 		if (UnitIsEnemy("target", "player")) then
@@ -3115,6 +3138,314 @@ function XPerl_Target_ComboUnlock(unlocked)
 		f:Show()
 	elseif comboMover then
 		comboMover:Hide()
+	end
+end
+
+-- Forever: the client keeps a unit's raid marker (skull, cross, moon...)
+-- secret, and an addon can't draw a secret one, but Blizzard's own frame
+-- can. Its marker sits in the frame art faded out under the Z-Perl frame, so
+-- it is lifted out into a small holder: a child of the Z-Perl frame one
+-- strata above it, so it follows the frame, its scale and its showing and
+-- hiding. Blizzard still shows, hides and draws it. The holder sits on the
+-- Z-Perl name until dragged while Z-Perl is unlocked; then it keeps that spot
+-- as an offset from the Z-Perl frame's top left (conf.raidIconX/Y).
+-- Moving a piece of Blizzard's secure frame is blocked in combat, so it is
+-- only done out of combat; once moved it stays.
+local function BlizzMarkIcon(self)
+	local blizz = self.blizzFrame
+	local content = blizz and blizz.TargetFrameContent
+	local contextual = content and content.TargetFrameContentContextual
+	local main = content and content.TargetFrameContentMain
+	-- Current clients keep it with the frame's contextual icons; older ones
+	-- in the main art.
+	local icon = (contextual and contextual.RaidTargetIcon) or (main and main.RaidTargetIcon)
+		or blizz and blizz.RaidTargetIcon
+	if not icon and blizz and blizz.GetName then
+		local name = blizz:GetName()
+		icon = name and (_G[name.."TextureFrameRaidTargetIcon"] or _G[name.."RaidTargetIcon"])
+	end
+	return icon
+end
+
+-- Pieces pinned over the Z-Perl target and focus frames: Blizzard's raid
+-- marker, and Questie's quest icon. Each sits on a "spot", a small frame
+-- that is a child of the Z-Perl frame one strata above it, so it follows the
+-- frame, its scale and its showing and hiding, and is never covered by it.
+-- A spot sits in its piece's usual place until dragged while Z-Perl is
+-- unlocked; then it keeps that place as an offset from the Z-Perl frame's
+-- top left, in the frame's units (conf[piece.x], conf[piece.y]).
+local PIECES = {
+	mark = {
+		x = "raidIconX", y = "raidIconY", spot = "blizzMarkHolder",
+		label = "Mark", title = "Raid Marker",
+		reset = "Right-click to put it back in its usual place.",
+		-- Default: over the right end of the name bar, placed by hand in game
+		-- on the shipped layout (2026-11-27).
+		default = function(self, spot)
+			spot:SetPoint("CENTER", self, "TOPLEFT", 205.4, -12.8)
+		end,
+	},
+	quest = {
+		x = "questIconX", y = "questIconY", spot = "questSpot",
+		label = "Quest", title = "Questie quest icon",
+		reset = "Right-click to put it back in its usual place.",
+		-- Default: by the portrait's top left, placed by hand in game on the
+		-- shipped layout (2026-11-27). Questie's own Target frame X/Y options
+		-- no longer apply while Z-Perl places it.
+		default = function(self, spot)
+			spot:SetPoint("CENTER", self, "TOPLEFT", -5, -44)
+		end,
+	},
+}
+
+local function PlaceSpot(self, piece)
+	local spot = self[piece.spot]
+	if not spot then
+		return
+	end
+	local strata = self:GetFrameStrata()
+	for i, level in ipairs(BLIZZ_STRATA) do
+		if level == strata then
+			spot:SetFrameStrata(BLIZZ_STRATA[min(#BLIZZ_STRATA, i + 1)])
+			break
+		end
+	end
+	spot:SetFrameLevel(self:GetFrameLevel() + 20)
+	spot:ClearAllPoints()
+	local x, y = self.conf[piece.x], self.conf[piece.y]
+	if x and y then
+		spot:SetPoint("CENTER", self, "TOPLEFT", x, y)
+	else
+		piece.default(self, spot)
+	end
+end
+
+local function PlaceMarkHolder(self)
+	PlaceSpot(self, PIECES.mark)
+end
+
+local function PinBlizzMark(self)
+	local icon, holder = BlizzMarkIcon(self), self.blizzMarkHolder
+	if self.blizzMarkPinning or not (icon and holder) or InCombatLockdown() then
+		return
+	end
+	self.blizzMarkPinning = true
+	if icon:GetParent() ~= holder then
+		icon:SetParent(holder)
+	end
+	icon:ClearAllPoints()
+	icon:SetPoint("CENTER", holder, "CENTER", 0, 0)
+	-- faded with the rest of the art before 8.0.15's fix: its own alpha
+	if not icon.zperlSettingAlpha then
+		icon.zperlSettingAlpha = true
+		pcall(icon.SetAlpha, icon, 1)
+		icon.zperlSettingAlpha = nil
+	end
+	if icon.SetDrawLayer then
+		icon:SetDrawLayer("OVERLAY", 7)
+	end
+	local w, h = XPerl_Plain(icon:GetWidth()), XPerl_Plain(icon:GetHeight())
+	holder:SetSize(max(w or 0, 16), max(h or 0, 16))
+	self.blizzMarkPinning = nil
+end
+
+function XPerl_Target_PinBlizzMark(self)
+	if not (self and self.useBlizzardFrame and self.conf) then
+		return
+	end
+	local icon = BlizzMarkIcon(self)
+	if not icon then
+		if not self.blizzMarkMissing then
+			self.blizzMarkMissing = true
+			XPerl_Notice("Blizzard's raid marker wasn't found on the "..(self.partyid or "target").." frame, so it can't be shown over Z-Perl.")
+		end
+		return
+	end
+	if not self.blizzMarkHolder then
+		local holder = CreateFrame("Frame", self:GetName().."BlizzRaidMark", self)
+		holder:SetSize(26, 26)
+		self.blizzMarkHolder = holder
+		-- Blizzard may put it back on its own frame (Edit Mode, a layout change)
+		local function again()
+			PinBlizzMark(self)
+		end
+		hooksecurefunc(icon, "SetPoint", again)
+		hooksecurefunc(icon, "SetParent", again)
+	end
+	PlaceMarkHolder(self)
+	PinBlizzMark(self)
+	-- Z-Perl's own marker can't show a secret one: Blizzard's stands in
+	if self.nameFrame and self.nameFrame.raidIcon then
+		self.nameFrame.raidIcon:Hide()
+	end
+	if XPerl_Target_MarkUnlock then
+		XPerl_Target_MarkUnlock(XPerlLocked == 0)
+	end
+end
+
+-- Questie's quest icon ("this mob is needed for a quest"). Questie makes it a
+-- child of XPerl_Target at a fixed strata and level, under Z-Perl's own
+-- parts, and keeps it in a local, so it is found as the one unnamed child of
+-- the frame with an Icon texture (every Z-Perl part has a name). It is put
+-- on its spot whenever Questie draws or moves it.
+local function QuestieIcon(self)
+	for _, child in ipairs({self:GetChildren()}) do
+		if not child:GetName() and type(child.Icon) == "table" and child.Icon.GetObjectType
+			and child.Icon:GetObjectType() == "Texture" then
+			return child
+		end
+	end
+end
+
+local function PinQuestie(self)
+	if not (Questie and self.conf) then
+		return
+	end
+	if not self.questSpot then
+		self.questSpot = CreateFrame("Frame", self:GetName().."QuestieSpot", self)
+	end
+	local p = Questie.db and Questie.db.profile
+	local size = 16 * ((p and tonumber(p.nameplateTargetFrameScale)) or 1)
+	self.questSpot:SetSize(size, size)
+	PlaceSpot(self, PIECES.quest)
+	local icon = QuestieIcon(self)
+	if icon and not self.questPinning then
+		self.questPinning = true
+		if not icon.zperlPinned then
+			icon.zperlPinned = true
+			-- Questie re-anchors it on redraws and option changes
+			hooksecurefunc(icon, "SetPoint", function()
+				PinQuestie(self)
+			end)
+		end
+		icon:ClearAllPoints()
+		icon:SetPoint("CENTER", self.questSpot, "CENTER", 0, 0)
+		icon:SetFrameStrata(self.questSpot:GetFrameStrata())
+		icon:SetFrameLevel(self.questSpot:GetFrameLevel() + 1)
+		self.questPinning = nil
+	end
+end
+
+function XPerl_Target_PinQuestie()
+	if XPerl_Target then
+		PinQuestie(XPerl_Target)
+	end
+	if XPerl_Target_MarkUnlock then
+		XPerl_Target_MarkUnlock(XPerlLocked == 0)
+	end
+end
+
+-- Questie draws its icon when the target changes, and makes a new one after
+-- its option is switched off and on: catch both.
+local questieHooked
+function XPerl_Target_HookQuestie()
+	if questieHooked or not (QuestieLoader and QuestieLoader.ImportModule) then
+		return
+	end
+	local ok, module = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieNameplate")
+	if not (ok and type(module) == "table") then
+		return
+	end
+	questieHooked = true
+	for _, name in ipairs({"DrawTargetFrame", "RedrawFrameIcon"}) do
+		if type(module[name]) == "function" then
+			hooksecurefunc(module, name, XPerl_Target_PinQuestie)
+		end
+	end
+end
+
+-- A spot's centre from the Z-Perl frame's top left, in the frame's units.
+local function SpotOffset(self, piece)
+	local spot = self[piece.spot]
+	local sx, sy = spot:GetCenter()
+	local left, top = self:GetLeft(), self:GetTop()
+	sx, sy, left, top = XPerl_Plain(sx), XPerl_Plain(sy), XPerl_Plain(left), XPerl_Plain(top)
+	if not (sx and sy and left and top) then
+		return self.conf[piece.x] or 0, self.conf[piece.y] or 0
+	end
+	-- the spot is a child of the frame at scale 1: the same units
+	return sx - left, sy - top
+end
+
+local function Mover(self, key)
+	self.zperlMovers = self.zperlMovers or {}
+	if self.zperlMovers[key] then
+		return self.zperlMovers[key]
+	end
+	local piece = PIECES[key]
+	local f = CreateFrame("Frame", self:GetName()..piece.label.."Mover", UIParent)
+	f:SetFrameStrata("DIALOG")
+	f:EnableMouse(true)
+	f:SetClampedToScreen(true)
+	local tex = f:CreateTexture(nil, "BACKGROUND")
+	tex:SetAllPoints()
+	tex:SetColorTexture(0, 1, 0, 0.35)
+	local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	label:SetPoint("CENTER")
+	label:SetText(piece.label)
+	f:SetScript("OnMouseDown", function(mover, button)
+		if button == "RightButton" then
+			self.conf[piece.x], self.conf[piece.y] = nil, nil
+			PlaceSpot(self, piece)
+			return
+		end
+		local scale = self[piece.spot]:GetEffectiveScale()
+		local mx, my = GetCursorPosition()
+		local ox, oy = SpotOffset(self, piece)
+		mover:SetScript("OnUpdate", function()
+			local x, y = GetCursorPosition()
+			self.conf[piece.x] = floor((ox + (x - mx) / scale) * 10 + 0.5) / 10
+			self.conf[piece.y] = floor((oy + (y - my) / scale) * 10 + 0.5) / 10
+			PlaceSpot(self, piece)
+		end)
+	end)
+	f:SetScript("OnMouseUp", function(mover)
+		mover:SetScript("OnUpdate", nil)
+	end)
+	f:SetScript("OnHide", function(mover)
+		mover:SetScript("OnUpdate", nil)
+	end)
+	f:SetScript("OnEnter", function(mover)
+		GameTooltip:SetOwner(mover, "ANCHOR_TOP")
+		GameTooltip:SetText(piece.title)
+		GameTooltip:AddLine("Drag to move. "..piece.reset, 1, 1, 1)
+		GameTooltip:AddLine("It keeps its place on the frame once Z-Perl is locked.", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	f:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+	end)
+	self.zperlMovers[key] = f
+	return f
+end
+
+-- Called by XPerl_UnlockFrames / XPerl_LockFrames: a box over each pinned
+-- piece of the target and focus while unlocked, whether or not it is
+-- showing (no marker, no quest mob targeted).
+function XPerl_Target_MarkUnlock(unlocked)
+	for _, self in ipairs({XPerl_Target, XPerl_Focus}) do
+		if self then
+			-- The boxes hang off UIParent, so they would float over an empty
+			-- screen for a frame that isn't up: the focus has none without a
+			-- focus (and Forever has no focus at all). The target's show
+			-- even with nothing targeted, to place them.
+			local up = self == XPerl_Target or self:IsVisible()
+			for key, piece in pairs(PIECES) do
+				local spot = self[piece.spot]
+				if spot and unlocked and up then
+					local f = Mover(self, key)
+					local scale = spot:GetEffectiveScale() / UIParent:GetEffectiveScale()
+					local w = XPerl_Plain(spot:GetWidth()) or 16
+					local h = XPerl_Plain(spot:GetHeight()) or 16
+					f:ClearAllPoints()
+					f:SetPoint("CENTER", spot, "CENTER")
+					f:SetSize(max(w * scale, 24), max(h * scale, 24))
+					f:Show()
+				elseif self.zperlMovers and self.zperlMovers[key] then
+					self.zperlMovers[key]:Hide()
+				end
+			end
+		end
 	end
 end
 

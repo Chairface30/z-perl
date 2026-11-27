@@ -100,6 +100,38 @@ do
     -- group member out as Offline or hide them.
     XPerl_SafeTrueAPI = XPerl_SafeRangeAPI
 
+    -- Raid target markers (skull, cross, moon...). Forever keeps a unit's
+    -- marker secret, and XPerl_SafeUnitAPI turns a secret into nil, so every
+    -- frame read "no marker" and hid its icon. A secret can't be tested, but
+    -- sums on one are allowed and a texture can be handed the result: the
+    -- marker's square on the 4x2 icon sheet is worked out with nothing but
+    -- arithmetic and given to SetTexCoord. No marker is a plain nil, not a
+    -- secret, so that still hides the icon.
+    --
+    -- Draws unit's marker on texture (which already shows the icon sheet) and
+    -- returns true, or returns false when there is none or it can't be drawn.
+    local rawRaidTargetIndex = GetRaidTargetIndex
+    local function DrawSecretMark(texture, index)
+        local i = index - 1
+        local col = i % 4
+        local row = (i - col) / 4
+        local left, top = col * 0.25, row * 0.25
+        texture:SetTexCoord(left, left + 0.25, top, top + 0.25)
+    end
+    function XPerl_DrawRaidIcon(texture, unit)
+        if not (texture and unit and rawRaidTargetIndex) then return false end
+        local ok, index = pcall(rawRaidTargetIndex, unit)
+        if not ok then return false end
+        if issecret and issecret(index) then
+            return (pcall(DrawSecretMark, texture, index))
+        end
+        if not index then return false end
+        if SetRaidTargetIconTexture then
+            return (pcall(SetRaidTargetIconTexture, texture, index))
+        end
+        return (pcall(DrawSecretMark, texture, index))
+    end
+
     -- A value that is safe to compare, do sums with, join or use as a table
     -- key: the value itself, or nil when it is secret.
     function XPerl_Plain(value)

@@ -1195,21 +1195,20 @@ end
 -- XPerl_Raid_RaidTargetUpdate
 local function XPerl_Raid_RaidTargetUpdate(self)
 	local icon = self.nameFrame.raidIcon
-	local raidIcon = GetRaidTargetIndex(self.partyid)
-
-	if (raidIcon) then
-		if (not icon) then
-			icon = self.nameFrame:CreateTexture(nil, "OVERLAY")
-			self.nameFrame.raidIcon = icon
-			icon:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
-			icon:SetPoint("LEFT")
-			icon:SetWidth(16)
-			icon:SetHeight(16)
-		else
-			icon:Show()
-		end
-		SetRaidTargetIconTexture(icon, raidIcon)
-	elseif (icon) then
+	-- Made up front: Forever keeps the marker secret, so whether there is one
+	-- is only known once drawing it works (XPerl_DrawRaidIcon).
+	if (not icon) then
+		icon = self.nameFrame:CreateTexture(nil, "OVERLAY")
+		self.nameFrame.raidIcon = icon
+		icon:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+		icon:SetPoint("LEFT")
+		icon:SetWidth(16)
+		icon:SetHeight(16)
+		icon:Hide()
+	end
+	if XPerl_DrawRaidIcon(icon, self.partyid) then
+		icon:Show()
+	else
 		icon:Hide()
 	end
 end

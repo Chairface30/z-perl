@@ -1,3 +1,9 @@
+**8.0.15** - Z-Perl Unit Frames Forever - By Chairface Chippendale
+* Forever: raid markers (skull, cross, moon...) show on the Z-Perl target and focus frames again. The client keeps a unit's marker secret, which Z-Perl's own marker can't draw, so Blizzard's own marker is lifted out from under the Z-Perl frame and shown on top of it. It sits over the right end of the name bar
+* Forever: Questie's quest icon (this mob is needed for a quest) shows on top of the Z-Perl target frame instead of under it, by the portrait's top left
+* Forever: both can be moved. While Z-Perl is unlocked (options open), a green Mark box and a green Quest box can be dragged to put them anywhere on the frame; they keep that spot when locked. Right-click a box to put it back in its usual place. The focus frame's box only shows while the focus frame is up
+* Forever: party, raid, raid pet and raid helper frames try to draw the client's secret raid markers too
+
 **8.0.14** - Z-Perl Unit Frames Forever - By Chairface Chippendale
 * Forever: Blizzard's target and focus frames no longer show through a see-through Z-Perl target or focus frame. The Blizzard frame art, portrait, health and mana bars, name, level and small icons under the Z-Perl frame are now invisible; only Blizzard's buffs and debuffs show. They show again while /zperl layout is open, to line the parts up with
 
